@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harvest Simulator</title>
+<style>
+:root{--bg:#07090c;--card:#0e1318;--line:#1c2630;--g:#35ff8a;--r:#ff4d5e;--y:#ffd24d;--t:#cfe3d6;--dim:#6f8a7a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:14px;max-width:760px;margin-inline:auto}
+h1{margin:6px 0 2px;font-size:20px;color:var(--g);letter-spacing:1px}
+.banner{border:1px dashed var(--y);color:var(--y);padding:8px 10px;border-radius:8px;margin:10px 0 14px;font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px;animation:in .25s ease both}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card h2{margin:0 0 8px;font-size:13px;color:var(--g);text-transform:uppercase;letter-spacing:1px}
+.row{display:flex;gap:10px;padding:3px 0;border-bottom:1px solid #121a21}
+.row:last-child{border:0}
+.k{flex:0 0 38%;color:var(--dim)}
+.v{flex:1;word-break:break-word}
+.bad{color:var(--r);font-weight:700}
+.ok{color:var(--g);font-weight:700}
+.na{color:#4b5b54}
+pre{background:#05070a;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;max-height:260px;font-size:11px;color:#9fd9b4;margin:8px 0 0}
+button{background:#12301f;color:var(--g);border:1px solid var(--g);border-radius:8px;padding:9px 12px;font:inherit;margin:4px 6px 4px 0}
+button.warn{background:#301219;color:var(--r);border-color:var(--r)}
+.verdict{font-size:15px;margin:6px 0}
+.dim{color:var(--dim)}
+</style>
+</head>
+<body>
+<h1>HARVEST SIMULATOR</h1>
+<div class="dim">จำลองว่าเว็บเก็บอะไรจากเครื่องมึงได้บ้าง</div>
+<div class="banner">⚠ SIMULATION ONLY — อ่านข้อมูลในเบราว์เซอร์ตัวเองแล้วแสดงบนหน้านี้เท่านั้น ไม่มี network request ไม่ส่งข้อมูลไปไหน</div>
+<div id="out"></div>
+<div id="actions"></div>
+
+<script>
+const out = document.getElementById('out');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const DATA = {};
+
+function hash(str){
+  let h1=0xdeadbeef,h2=0x41c6ce57;
+  for(let i=0,ch;i<str.length;i++){ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(16);
+}
+
+function section(title, rows){
+  const c = document.createElement('div'); c.className='card';
+  const h = document.createElement('h2'); h.textContent = title; c.appendChild(h);
+  rows.forEach(([k,v,flag])=>{
+    const r = document.createElement('div'); r.className='row';
+    const a = document.createElement('div'); a.className='k'; a.textContent = k;
+    const b = document.createElement('div'); b.className='v';
+    if(v===null||v===undefined||v===''){ b.textContent='n/a'; b.classList.add('na'); }
+    else { b.textContent = Array.isArray(v)? v.join(', ') : String(v); if(flag) b.classList.add(flag); }
+    r.append(a,b); c.appendChild(r);
+  });
+  out.appendChild(c);
+  return c;
+}
+
+/* ---------- collectors ---------- */
+function canvasFp(){
+  try{
+    const c=document.createElement('canvas'); c.width=240; c.height=60;
+    const x=c.getContext('2d'); x.textBaseline='top'; x.font="16px 'Arial'";
+    x.fillStyle='#f60'; x.fillRect(10,5,100,30);
+    x.fillStyle='#069'; x.fillText('Harvest sim ไทย 🐸 <canvas>',4,18);
+    x.fillStyle='rgba(102,204,0,.7)'; x.fillText('Harvest sim ไทย 🐸 <canvas>',6,20);
+    x.beginPath(); x.arc(180,30,20,0,Math.PI*2); x.stroke();
+    return hash(c.toDataURL());
+  }catch(e){return null}
+}
+function webgl(){
+  try{
+    const c=document.createElement('canvas');
+    const g=c.getContext('webgl')||c.getContext('experimental-webgl');
+    if(!g) return null;
+    const e=g.getExtension('WEBGL_debug_renderer_info');
+    return {
+      vendor: e? g.getParameter(e.UNMASKED_VENDOR_WEBGL) : g.getParameter(g.VENDOR),
+      renderer: e? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)
+    };
+  }catch(e){return null}
+}
+function fonts(){
+  const base=['monospace','sans-serif','serif'];
+  const s=document.createElement('span');
+  s.style.cssText='position:absolute;left:-9999px;font-size:72px';
+  s.textContent='mmmmmmmmmmlli';
+  document.body.appendChild(s);
+  const w={}; base.forEach(b=>{s.style.fontFamily=b; w[b]=s.offsetWidth});
+  const list=['Arial','Helvetica','Times New Roman','Courier New','Verdana','Georgia','Roboto','Noto Sans','Noto Sans Thai','Segoe UI','Tahoma','Samsung Sans','Droid Sans','Ubuntu','Comic Sans MS','Impact','Menlo','Consolas','Sarabun','Prompt'];
+  const found=list.filter(f=>base.some(b=>{s.style.fontFamily=`'${f}',${b}`; return s.offsetWidth!==w[b]}));
+  s.remove(); return found;
+}
+function rtcLocal(){
+  return new Promise(res=>{
+    try{
+      const pc=new RTCPeerConnection({iceServers:[]}); const found=[];
+      pc.createDataChannel('x');
+      pc.onicecandidate=e=>{
+        if(!e.candidate){pc.close();res(found);return}
+        const m=e.candidate.candidate.match(/candidate:\S+ \d+ \S+ \d+ (\S+) /);
+        if(m && !found.includes(m[1])) found.push(m[1]);
+      };
+      pc.createOffer().then(o=>pc.setLocalDescription(o));
+      setTimeout(()=>{try{pc.close()}catch(_){} res(found)},1500);
+    }catch(e){res(null)}
+  });
+}
+async function perms(){
+  const o=[];
+  for(const n of ['geolocation','notifications','camera','microphone','clipboard-read','persistent-storage']){
+    try{const r=await navigator.permissions.query({name:n}); o.push([n,r.state, r.state==='granted'?'bad':null])}
+    catch(e){o.push([n,'unsupported'])}
+  }
+  return o;
+}
+
+/* ---------- persistence test ---------- */
+const KEY='amnesia_marker';
+function idbTest(now){
+  return new Promise(res=>{
+    try{
+      const r=indexedDB.open('amnesia',1);
+      r.onupgradeneeded=()=>r.result.createObjectStore('s');
+      r.onerror=()=>res({err:true});
+      r.onsuccess=()=>{
+        const db=r.result, tx=db.transaction('s','readwrite'), st=tx.objectStore('s');
+        const g=st.get(KEY);
+        g.onsuccess=()=>{const prev=g.result||null; st.put(now,KEY); tx.oncomplete=()=>{db.close();res({prev})}};
+        g.onerror=()=>res({err:true});
+      };
+    }catch(e){res({err:true})}
+  });
+}
+async function persistence(){
+  const now=new Date().toISOString();
+  const rows=[]; let leaks=0, tested=0;
+  const add=(name,prev,err)=>{
+    if(err){rows.push([name,'ใช้ไม่ได้ / ถูกบล็อก','ok']); return}
+    tested++;
+    if(prev){leaks++; rows.push([name,'จำได้! เจอ marker เก่า: '+prev,'bad'])}
+    else rows.push([name,'สะอาด ไม่เจออะไร','ok']);
+  };
+  // cookie
+  try{
+    const ck=document.cookie.split('; ').find(c=>c.startsWith(KEY+'='));
+    const prev=ck?decodeURIComponent(ck.split('=')[1]):null;
+    document.cookie=KEY+'='+encodeURIComponent(now)+';max-age=31536000;path=/;SameSite=Lax';
+    const works=document.cookie.includes(KEY+'=');
+    add('cookie',prev,!works && !prev);
+  }catch(e){add('cookie',null,true)}
+  // localStorage
+  try{const prev=localStorage.getItem(KEY); localStorage.setItem(KEY,now); add('localStorage',prev)}catch(e){add('localStorage',null,true)}
+  // sessionStorage
+  try{const prev=sessionStorage.getItem(KEY); sessionStorage.setItem(KEY,now); add('sessionStorage',prev)}catch(e){add('sessionStorage',null,true)}
+  // window.name
+  try{const prev=window.name&&window.name.startsWith('m:')?window.name.slice(2):null; window.name='m:'+now; add('window.name',prev)}catch(e){add('window.name',null,true)}
+  // IndexedDB
+  const idb=await idbTest(now); add('IndexedDB',idb.prev,idb.err);
+  // Cache API
+  try{
+    const cache=await caches.open('amnesia'); const req=new Request('https://amnesia.invalid/marker');
+    const hit=await cache.match(req); const prev=hit?await hit.text():null;
+    await cache.put(req,new Response(now)); add('Cache API',prev);
+  }catch(e){add('Cache API',null,true)}
+  DATA.persistence={leaks,tested};
+  return {rows,leaks,tested};
+}
+function clearMine(){
+  try{document.cookie=KEY+'=;max-age=0;path=/'}catch(e){}
+  try{localStorage.removeItem(KEY)}catch(e){}
+  try{sessionStorage.removeItem(KEY)}catch(e){}
+  try{window.name=''}catch(e){}
+  try{indexedDB.deleteDatabase('amnesia')}catch(e){}
+  try{caches.delete('amnesia')}catch(e){}
+  alert('ลบ marker ของหน้านี้แล้ว');
+}
+
+/* ---------- main ---------- */
+async function run(){
+  const nav=navigator, scr=screen;
+
+  // 1. browser & OS
+  let hi=null;
+  try{ if(nav.userAgentData) hi=await nav.userAgentData.getHighEntropyValues(['model','platformVersion','architecture','bitness','fullVersionList']) }catch(e){}
+  DATA.browser={ua:nav.userAgent,platform:nav.platform,vendor:nav.vendor,languages:nav.languages,hi};
+  section('1 · Browser & OS',[
+    ['User-Agent',nav.userAgent],
+    ['Platform',nav.userAgentData?.platform||nav.platform],
+    ['Device model (UA-CH)',hi?.model],
+    ['OS version (UA-CH)',hi?.platformVersion],
+    ['Architecture',hi?(hi.architecture+' '+(hi.bitness||'')+'-bit'):null],
+    ['Vendor',nav.vendor],
+    ['Cookies enabled',nav.cookieEnabled],
+    ['Do Not Track',nav.doNotTrack],
+    ['PDF viewer',nav.pdfViewerEnabled],
+    ['Webdriver (bot flag)',nav.webdriver]
+  ]); await sleep(150);
+
+  // 2. screen
+  const mq=q=>matchMedia(q).matches;
+  DATA.screen={w:scr.width,h:scr.height,dpr:devicePixelRatio,depth:scr.colorDepth};
+  section('2 · Screen & display',[
+    ['Screen',`${scr.width} × ${scr.height}`],
+    ['Available',`${scr.availWidth} × ${scr.availHeight}`],
+    ['Window',`${innerWidth} × ${innerHeight}`],
+    ['Pixel ratio',devicePixelRatio],
+    ['Color depth',scr.colorDepth],
+    ['Orientation',scr.orientation?.type],
+    ['Touch points',nav.maxTouchPoints],
+    ['Dark mode',mq('(prefers-color-scheme: dark)')],
+    ['Reduced motion',mq('(prefers-reduced-motion: reduce)')],
+    ['Wide gamut (P3)',mq('(color-gamut: p3)')]
+  ]); await sleep(150);
+
+  // 3. hardware & network
+  let batt=null; try{ if(nav.getBattery){const b=await nav.getBattery(); batt=`${Math.round(b.level*100)}% ${b.charging?'(charging)':'(not charging)'}`} }catch(e){}
+  const cn=nav.connection||{};
+  const rtc=await rtcLocal();
+  DATA.hardware={cores:nav.hardwareConcurrency,mem:nav.deviceMemory,battery:batt,net:cn.effectiveType,rtc};
+  section('3 · Hardware & network',[
+    ['CPU cores',nav.hardwareConcurrency],
+    ['RAM (approx GB)',nav.deviceMemory],
+    ['Battery',batt],
+    ['Online',nav.onLine],
+    ['Connection type',cn.effectiveType],
+    ['Downlink (Mbps)',cn.downlink],
+    ['RTT (ms)',cn.rtt],
+    ['Data saver',cn.saveData],
+    ['WebRTC local addrs',rtc&&rtc.length?rtc:null, rtc&&rtc.length?'bad':null]
+  ]); await sleep(150);
+
+  // 4. locale & time
+  const tz=Intl.DateTimeFormat().resolvedOptions();
+  DATA.locale={tz:tz.timeZone,loc:tz.locale};
+  section('4 · Locale & time',[
+    ['Timezone',tz.timeZone],
+    ['UTC offset (min)',new Date().getTimezoneOffset()],
+    ['Locale',tz.locale],
+    ['Languages',nav.languages],
+    ['Calendar',tz.calendar],
+    ['Number format',(1234567.89).toLocaleString()],
+    ['Local time',new Date().toString()],
+    ['Referrer',document.referrer||'(none)'],
+    ['History length',history.length]
+  ]); await sleep(150);
+
+  // 5. fingerprints
+  const cfp=canvasFp(), gl=webgl(), ft=fonts();
+  const fpAll=hash([cfp,gl&&gl.renderer,ft.join(),nav.userAgent,scr.width+'x'+scr.height,tz.timeZone,nav.languages.join()].join('|'));
+  DATA.fingerprint={canvas:cfp,webgl:gl,fonts:ft,combined:fpAll};
+  section('5 · Fingerprint (ตัวระบุตัวตนแบบไม่ต้องใช้ cookie)',[
+    ['Canvas hash',cfp],
+    ['GPU vendor',gl&&gl.vendor],
+    ['GPU renderer',gl&&gl.renderer],
+    ['Fonts detected',ft.length?ft.join(', '):null],
+    ['COMBINED ID',fpAll,'bad']
+  ]); await sleep(150);
+
+  // 6. permissions & devices
+  let dev=null;
+  try{const d=await nav.mediaDevices.enumerateDevices(); const c={}; d.forEach(x=>c[x.kind]=(c[x.kind]||0)+1); dev=Object.entries(c).map(([k,v])=>k+': '+v)}catch(e){}
+  const pr=await perms();
+  DATA.permissions=Object.fromEntries(pr.map(p=>[p[0],p[1]]));
+  section('6 · Permissions & devices',[
+    ['Media devices',dev],
+    ...pr
+  ]); await sleep(150);
+
+  // 7. persistence
+  const p=await persistence();
+  const card=section('7 · Persistence test (เบราว์เซอร์ลืมจริงไหม)',p.rows);
+  const v=document.createElement('div'); v.className='verdict';
+  if(p.leaks===0){v.innerHTML='<span class="ok">✔ สะอาด — เปิดครั้งแรก หรือเบราว์เซอร์ลืมหมด</span>'}
+  else{v.innerHTML=`<span class="bad">✖ จำได้ ${p.leaks}/${p.tested} ช่องทาง</span>`}
+  card.appendChild(v);
+  const note=document.createElement('div'); note.className='dim';
+  note.textContent='วิธีเทส: เปิดหน้านี้ 1 ครั้ง → ปิดแอป/สลับแอป/รีโหลด → เปิดใหม่ ถ้าเบราว์เซอร์ลืมจริง ทุกช่องต้อง "สะอาด" ทุกรอบ (ถ้าเปิดแบบ file:// บางช่อง เช่น cookie/Cache API จะใช้ไม่ได้ เป็นเรื่องปกติ)';
+  card.appendChild(note);
+  await sleep(150);
+
+  // payload preview
+  const json=JSON.stringify(DATA,null,2);
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML='<h2>8 · ถ้าเว็บจริงมันส่ง จะส่งก้อนนี้</h2>';
+  const info=document.createElement('div'); info.className='dim';
+  info.textContent=`ขนาด payload ≈ ${new Blob([json]).size} bytes · สถานะ: SIMULATION — ไม่ได้ส่งไปไหน`;
+  const pre=document.createElement('pre'); pre.textContent=json;
+  c.append(info,pre); out.appendChild(c);
+
+  const a=document.getElementById('actions');
+  const b1=document.createElement('button'); b1.textContent='↻ รันใหม่'; b1.onclick=()=>location.reload();
+  const b2=document.createElement('button'); b2.className='warn'; b2.textContent='ลบ marker ของหน้านี้'; b2.onclick=clearMine;
+  a.append(b1,b2);
+}
+run();
+</script>
+</body>
+</html>
